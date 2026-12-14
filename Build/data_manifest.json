@@ -1,0 +1,10 @@
+{
+  "chunks": [
+    "Build/WebGL.data.part0",
+    "Build/WebGL.data.part1",
+    "Build/WebGL.data.part2",
+    "Build/WebGL.data.part3"
+  ],
+  "totalBytes": 181564522,
+  "original": "Build/WebGL.data.unityweb"
+}

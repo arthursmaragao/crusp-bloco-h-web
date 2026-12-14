@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>CRUSP Bloco H · Tour 360° Rápido (Grupo 9 · Poli Reformadora)</title>
+  <style>
+    :root { --bg:#16100c; --wood:#261a11; --brass:#cca162; --cream:#f3ead8; }
+    * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:var(--bg); color:var(--cream); font-family:"Segoe UI",system-ui,sans-serif; touch-action:none; }
+    canvas { display:block; width:100%; height:100%; cursor:grab; }
+    canvas:active { cursor:grabbing; }
+    #topbar {
+      position:fixed; top:10px; left:10px; right:10px; display:flex; align-items:center; justify-content:space-between; gap:8px; pointer-events:none; z-index:10;
+    }
+    .pill {
+      pointer-events:auto; background:rgba(28,19,12,0.88); border:1.5px solid var(--brass); color:var(--cream);
+      border-radius:10px; padding:7px 12px; font-size:13px; font-weight:600; text-decoration:none; cursor:pointer;
+      backdrop-filter:blur(6px);
+    }
+    .pill.active { background:rgba(130,86,40,0.95); color:#fff; }
+    .titlebox { pointer-events:none; background:rgba(24,16,10,0.82); border:1px solid rgba(204,161,98,0.65); border-radius:10px; padding:6px 12px; }
+    .titlebox strong { display:block; font-size:13px; color:var(--brass); letter-spacing:0.04em; }
+    .titlebox span { font-size:12px; opacity:0.9; }
+    #scenes {
+      position:fixed; bottom:12px; left:10px; right:10px; display:flex; gap:7px; overflow-x:auto; padding:6px;
+      background:rgba(22,15,10,0.82); border:1.5px solid rgba(204,161,98,0.7); border-radius:12px; z-index:10;
+      scrollbar-width:none;
+    }
+    #scenes::-webkit-scrollbar { display:none; }
+    .sbtn {
+      flex:0 0 auto; background:rgba(46,31,19,0.92); color:var(--cream); border:1px solid rgba(204,161,98,0.55);
+      border-radius:8px; padding:8px 12px; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap;
+    }
+    .sbtn.active { background:rgba(148,99,46,0.96); border-color:#f6dfaf; color:#fff; }
+    #hint {
+      position:fixed; top:60px; left:50%; transform:translateX(-50%); background:rgba(24,16,10,0.78);
+      border:1px solid rgba(204,161,98,0.5); border-radius:20px; padding:5px 14px; font-size:12px;
+      pointer-events:none; transition:opacity 0.6s; z-index:9; text-align:center;
+    }
+    #loading {
+      position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+      background:rgba(22,16,12,0.55); font-size:14px; color:var(--brass); pointer-events:none; z-index:8;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <div id="topbar">
+    <div class="titlebox">
+      <strong>CRUSP · BLOCO H · 360°</strong>
+      <span id="caption">Carregando vista...</span>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+      <button id="gyroBtn" class="pill" title="Opcional: olhar movendo o celular">Giro: OFF</button>
+      <a class="pill" href="../index.html">Modo 3D Livre</a>
+    </div>
+  </div>
+  <div id="hint">Arraste para olhar 360° · Pinça para zoom · Escolha o ambiente abaixo</div>
+  <div id="loading">Carregando panorama 360°...</div>
+  <div id="scenes"></div>
+
+  <script>
+    const SCENES = [
+      { id: "fachada",  name: "Fachada",     desc: "Fachada norte moderna ao pôr do sol",             yaw: 3.14 },
+      { id: "praca",    name: "Praça",       desc: "Térreo · Pilotis, jacarandás e jardim de chuva",  yaw: 0.0 },
+      { id: "portaria", name: "Portaria",    desc: "Controle de acesso, guarita e catraca acessível", yaw: 2.35 },
+      { id: "sala",     name: "Sala 6º",     desc: "6º andar · Sala integrada, cozinha e sanca LED",  yaw: 1.95 },
+      { id: "quarto",   name: "Quarto",      desc: "Quarto estudantil com mesa, notebook e brise",    yaw: 0.95 },
+      { id: "xray",     name: "Raio X",      desc: "Estrutura BIM (pilares, vigas, lajes, fundações)",yaw: 0.55 },
+      { id: "horta",    name: "Horta",       desc: "Cobertura · 6 canteiros elevados e cisterna 10kL",yaw: -1.57 },
+      { id: "solar",    name: "Usina Solar", desc: "Cobertura · 24 painéis (13,8 kWp) e lounge",      yaw: -1.57 }
+    ];
+
+    const canvas = document.getElementById("gl");
+    const gl = canvas.getContext("webgl", { antialias: true, alpha: false });
+    const captionEl = document.getElementById("caption");
+    const loadingEl = document.getElementById("loading");
+    const scenesEl = document.getElementById("scenes");
+    const gyroBtn = document.getElementById("gyroBtn");
+
+    setTimeout(() => { document.getElementById("hint").style.opacity = "0"; }, 4500);
+
+    // Full-screen raycast equirectangular shader (crisp, zero geometry distortion!)
+    const vs = `attribute vec2 p; varying vec2 v; void main(){ v=p; gl_Position=vec4(p,0.0,1.0); }`;
+    const fs = `
+      precision highp float;
+      varying vec2 v;
+      uniform sampler2D tex;
+      uniform float yaw, pitch, fov, aspect;
+      const float PI = 3.14159265359;
+      void main() {
+        float t = tan(fov * 0.5);
+        vec3 d = normalize(vec3(v.x * aspect * t, v.y * t, 1.0));
+        float cp = cos(pitch), sp = sin(pitch);
+        vec3 dp = vec3(d.x, d.y * cp - d.z * sp, d.y * sp + d.z * cp);
+        float cy = cos(yaw), sy = sin(yaw);
+        vec3 w = vec3(dp.x * cy + dp.z * sy, dp.y, -dp.x * sy + dp.z * cy);
+        float lon = atan(w.x, w.z);
+        float lat = asin(clamp(w.y, -1.0, 1.0));
+        vec2 uv = vec2(0.5 + lon / (2.0 * PI), 0.5 - lat / PI);
+        gl_FragColor = texture2D(tex, uv);
+      }
+    `;
+    function sh(type, src) {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s;
+    }
+    const prog = gl.createProgram();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(prog); gl.useProgram(prog);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+    const locP = gl.getAttribLocation(prog, "p");
+    gl.enableVertexAttribArray(locP); gl.vertexAttribPointer(locP, 2, gl.FLOAT, false, 0, 0);
+
+    const uYaw = gl.getUniformLocation(prog, "yaw");
+    const uPitch = gl.getUniformLocation(prog, "pitch");
+    const uFov = gl.getUniformLocation(prog, "fov");
+    const uAspect = gl.getUniformLocation(prog, "aspect");
+
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+    let yaw = 0, pitch = 0, fov = 1.28, gyroOn = false;
+    let dragging = false, lastX = 0, lastY = 0, pinchDist = 0;
+    let gyroBaseAlpha = null;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      gl.viewport(0, 0, canvas.width, canvas.height);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    function render() {
+      gl.uniform1f(uYaw, yaw);
+      gl.uniform1f(uPitch, pitch);
+      gl.uniform1f(uFov, fov);
+      gl.uniform1f(uAspect, canvas.width / Math.max(1, canvas.height));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      requestAnimationFrame(render);
+    }
+    requestAnimationFrame(render);
+
+    // Mouse / Touch drag + pinch zoom
+    canvas.addEventListener("pointerdown", e => { dragging = true; lastX = e.clientX; lastY = e.clientY; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener("pointermove", e => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX, dy = e.clientY - lastY;
+      lastX = e.clientX; lastY = e.clientY;
+      yaw -= dx * 0.0042;
+      pitch = Math.max(-1.42, Math.min(1.42, pitch + dy * 0.0042));
+    });
+    canvas.addEventListener("pointerup", () => { dragging = false; });
+    canvas.addEventListener("wheel", e => {
+      fov = Math.max(0.65, Math.min(1.75, fov + e.deltaY * 0.0008));
+    }, { passive: true });
+    canvas.addEventListener("touchmove", e => {
+      if (e.touches.length === 2) {
+        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        if (pinchDist > 0) fov = Math.max(0.65, Math.min(1.75, fov - (d - pinchDist) * 0.003));
+        pinchDist = d;
+      }
+    }, { passive: true });
+    canvas.addEventListener("touchend", () => { pinchDist = 0; });
+
+    // Optional Gyroscope ("Janela Mágica")
+    function onOrient(ev) {
+      if (!gyroOn || ev.alpha == null || ev.beta == null) return;
+      if (gyroBaseAlpha === null) gyroBaseAlpha = ev.alpha;
+      const a = ((ev.alpha - gyroBaseAlpha) * Math.PI) / 180;
+      const b = ((ev.beta - 90) * Math.PI) / 180;
+      yaw = -a;
+      pitch = Math.max(-1.35, Math.min(1.35, b));
+    }
+    gyroBtn.addEventListener("click", async () => {
+      if (gyroOn) {
+        gyroOn = false; gyroBaseAlpha = null;
+        window.removeEventListener("deviceorientation", onOrient);
+        gyroBtn.textContent = "Giro: OFF"; gyroBtn.classList.remove("active");
+        return;
+      }
+      if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== "granted") { alert("Permissão do giroscópio negada."); return; }
+        } catch (err) { alert("Não foi possível ativar o giroscópio."); return; }
+      }
+      gyroOn = true; gyroBaseAlpha = null;
+      window.addEventListener("deviceorientation", onOrient);
+      gyroBtn.textContent = "Giro: ON"; gyroBtn.classList.add("active");
+    });
+
+    // Scene switcher
+    const imgCache = {};
+    function loadScene(idx) {
+      const s = SCENES[idx];
+      document.querySelectorAll(".sbtn").forEach((b, i) => b.classList.toggle("active", i === idx));
+      captionEl.textContent = s.desc;
+      loadingEl.style.display = "flex";
+      const apply = img => {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        yaw = s.yaw || 0; pitch = 0;
+        loadingEl.style.display = "none";
+      };
+      if (imgCache[s.id]) { apply(imgCache[s.id]); return; }
+      const img = new Image();
+      img.onload = () => { imgCache[s.id] = img; apply(img); };
+      img.onerror = () => { loadingEl.textContent = "Panorama " + s.id + ".jpg não encontrado."; };
+      img.src = "panos/" + s.id + ".jpg";
+    }
+
+    SCENES.forEach((s, i) => {
+      const b = document.createElement("button");
+      b.className = "sbtn"; b.textContent = s.name;
+      b.onclick = () => loadScene(i);
+      scenesEl.appendChild(b);
+    });
+    loadScene(0);
+  </script>
+</body>
+</html>

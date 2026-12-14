@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1e140d">
+  <title>CRUSP · Bloco H — Passeio Virtual (Grupo 9 · Poli Reformadora)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #1a110b; color: #f4ece0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: none; user-select: none; -webkit-user-select: none;
+    }
+    #unity-container {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, #2b1d13 0%, #140d08 100%);
+    }
+    #unity-canvas {
+      width: 100% !important; height: 100% !important;
+      display: block; background: #140d08;
+    }
+    #loading-overlay {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 24px; text-align: center;
+      background: radial-gradient(circle at center, #2d1e13 0%, #160e09 100%);
+      transition: opacity 0.45s ease;
+    }
+    #loading-card {
+      max-width: 440px; width: 100%;
+      padding: 30px 26px;
+      background: rgba(34, 22, 14, 0.94);
+      border: 2px solid #cda163;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+    }
+    .kicker {
+      font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase;
+      color: #cda163; font-weight: 600; margin-bottom: 8px;
+    }
+    h1 {
+      font-size: 28px; font-weight: 700; letter-spacing: 0.04em;
+      color: #f4ece0; margin-bottom: 4px;
+    }
+    .subtitle {
+      font-size: 13px; color: #d8c8b0; margin-bottom: 22px;
+    }
+    .bar-bg {
+      width: 100%; height: 10px; background: #120b07;
+      border: 1px solid #8a6939; overflow: hidden; margin-bottom: 10px;
+    }
+    #progress-fill {
+      width: 0%; height: 100%;
+      background: linear-gradient(90deg, #b08245, #e2b878);
+      transition: width 0.15s linear;
+    }
+    #progress-text {
+      font-size: 12px; color: #cda163; letter-spacing: 0.06em;
+    }
+    .tips {
+      margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(205, 161, 99, 0.35);
+      font-size: 12px; line-height: 1.55; color: #c7b8a3;
+    }
+    .planb-btn {
+      display: inline-block; margin-top: 14px; padding: 9px 14px;
+      background: rgba(96, 63, 30, 0.92); color: #fff; text-decoration: none;
+      border: 1.5px solid #e2b878; font-size: 12px; font-weight: 700;
+      letter-spacing: 0.03em; border-radius: 6px;
+    }
+    .planb-btn:hover { background: rgba(132, 88, 42, 0.98); }
+    #tour360-pill {
+      position: fixed; left: 10px; top: 10px; z-index: 15;
+      background: rgba(36, 24, 15, 0.85); color: #f4ece0; text-decoration: none;
+      border: 1.5px solid #cda163; padding: 6px 10px; border-radius: 6px;
+      font-size: 11px; font-weight: 700;
+    }
+    #tour360-pill:hover { background: rgba(74, 49, 28, 0.95); }
+    #fullscreen-btn {
+      position: fixed; left: 10px; bottom: 10px; z-index: 15;
+      background: rgba(36, 24, 15, 0.85); color: #f4ece0;
+      border: 1.5px solid #cda163; padding: 7px 11px;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      display: none;
+    }
+    #fullscreen-btn:hover { background: rgba(74, 49, 28, 0.95); }
+  </style>
+</head>
+<body>
+  <div id="unity-container">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+  </div>
+
+  <div id="loading-overlay">
+    <div id="loading-card">
+      <div class="kicker">Grupo 9 · Poli Reformadora · PSI3502 USP</div>
+      <h1>CRUSP · Bloco H</h1>
+      <div class="subtitle">Requalificação e Passeio Virtual Interativo (BIM → Unity 6)</div>
+      <div class="bar-bg"><div id="progress-fill"></div></div>
+      <div id="progress-text">Carregando modelo e texturas... 0%</div>
+      <div class="tips">
+        <strong>Celular / Tablet:</strong> joystick esquerdo anda · arraste à direita para olhar · botões táteis para usar, andar, estilo, Raio X, pontos rápidos e giroscópio opcional.<br>
+        <strong>Computador:</strong> WASD anda · Mouse olha · E usar · X Raio X · M / Esc elevador, horário SP e clima · F3 métricas · G tour guiado.
+      </div>
+      <a class="planb-btn" href="tour360/index.html">⚡ Celular mais antigo ou 4G lento? Abrir Tour 360° rápido (&lt; 3 MB)</a>
+    </div>
+  </div>
+
+  <a id="tour360-pill" href="tour360/index.html" title="Versão 360° leve">360° Rápido</a>
+  <button id="fullscreen-btn" title="Tela cheia">⛶ Tela cheia</button>
+
+  <script src="Build/WebGL.loader.js"></script>
+  <script>
+    const canvas = document.querySelector("#unity-canvas");
+    const overlay = document.querySelector("#loading-overlay");
+    const fill = document.querySelector("#progress-fill");
+    const pText = document.querySelector("#progress-text");
+    const fsBtn = document.querySelector("#fullscreen-btn");
+
+    const isMobile = /iPhone|iPad|iPod|Android|Mobi/i.test(navigator.userAgent);
+    const config = {
+      dataUrl: "Build/WebGL.data.unityweb",
+      frameworkUrl: "Build/WebGL.framework.js.unityweb",
+      codeUrl: "Build/WebGL.wasm.unityweb",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "phlipow",
+      productName: "Building Walkthrough",
+      productVersion: "1.0",
+      devicePixelRatio: isMobile ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, 2),
+    };
+
+    async function resolveChunkedDataUrl(defaultUrl) {
+      try {
+        const res = await fetch("Build/data_manifest.json", { cache: "no-store" });
+        if (!res.ok) return { url: defaultUrl, chunked: false };
+        const manifest = await res.json();
+        const total = manifest.totalBytes || 1;
+        let loaded = 0;
+        const parts = [];
+        for (let i = 0; i < manifest.chunks.length; i++) {
+          const r = await fetch(manifest.chunks[i]);
+          if (!r.ok) throw new Error("Falha ao baixar parte " + (i + 1));
+          const reader = r.body ? r.body.getReader() : null;
+          if (reader) {
+            const sub = [];
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              sub.push(value);
+              loaded += value.byteLength;
+              const pct = Math.min(82, Math.round((loaded / total) * 82));
+              fill.style.width = pct + "%";
+              pText.textContent = "Baixando cena 3D... " + (loaded / 1048576).toFixed(0) + " / " + (total / 1048576).toFixed(0) + " MB (" + pct + "%)";
+            }
+            parts.push(new Blob(sub));
+          } else {
+            const ab = await r.arrayBuffer();
+            loaded += ab.byteLength;
+            parts.push(ab);
+            const pct = Math.min(82, Math.round((loaded / total) * 82));
+            fill.style.width = pct + "%";
+            pText.textContent = "Baixando cena 3D... " + (loaded / 1048576).toFixed(0) + " / " + (total / 1048576).toFixed(0) + " MB";
+          }
+        }
+        const blobUrl = URL.createObjectURL(new Blob(parts, { type: "application/octet-stream" }));
+        return { url: blobUrl, chunked: true };
+      } catch (e) {
+        return { url: defaultUrl, chunked: false };
+      }
+    }
+
+    resolveChunkedDataUrl(config.dataUrl).then(({ url, chunked }) => {
+      config.dataUrl = url;
+      if (chunked) config.cacheControl = () => "no-store";
+      return createUnityInstance(canvas, config, (progress) => {
+        const pct = chunked ? (82 + Math.round(progress * 18)) : Math.round(progress * 100);
+        fill.style.width = pct + "%";
+        pText.textContent = pct < 92
+          ? "Preparando cena 3D... " + pct + "%"
+          : "Inicializando motor gráfico... " + pct + "%";
+      }).then((unityInstance) => {
+        if (chunked) URL.revokeObjectURL(url);
+        overlay.style.opacity = "0";
+        setTimeout(() => overlay.remove(), 500);
+        if (!isMobile && document.fullscreenEnabled) {
+          fsBtn.style.display = "block";
+          fsBtn.onclick = () => unityInstance.SetFullscreen(1);
+        }
+      });
+    }).catch((msg) => {
+      pText.textContent = "Erro ao carregar: " + msg;
+      pText.style.color = "#f28b82";
+    });
+  </script>
+</body>
+</html>
